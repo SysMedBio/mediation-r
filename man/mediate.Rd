@@ -494,6 +494,33 @@ summary(multilevel, output="byeffect")
 summary(multilevel, output="bygroup")
 # See summary.mediate.mer for detailed explanations 
 }
+######################################################
+# Example 6: Cox Proportional Hazards Outcome
+######################################################
+\dontrun{
+require(survival)
+
+# Simulated trial: treatment lowers a biomarker, and the biomarker raises
+# the hazard of the event
+set.seed(1)
+n <- 1000
+dat <- data.frame(treat = rbinom(n, 1, 0.5), age = rnorm(n, 60, 10))
+dat$marker <- -0.5 * dat$treat + 0.02 * (dat$age - 60) + rnorm(n)
+t.event <- rexp(n, 0.1 * exp(-0.2 * dat$treat + 0.7 * dat$marker +
+                               0.03 * (dat$age - 60)))
+dat$time <- pmin(t.event, 5)             # follow-up ends at 5 years
+dat$event <- as.numeric(t.event <= 5)
+
+# Mediator and outcome models. Surv() must be used directly in the formula.
+model.m <- lm(marker ~ treat + age, data = dat)
+model.y <- coxph(Surv(time, event) ~ treat + marker + age, data = dat)
+
+# Effects are differences in the probability of the event by 'eval.time'.
+# 'boot = TRUE' and 'outcome' (the name of the time variable) are required.
+cox.out <- mediate(model.m, model.y, treat = "treat", mediator = "marker",
+                   boot = TRUE, sims = 100, outcome = "time", eval.time = 3)
+summary(cox.out)
+}
 }
 \references{
 Tingley, D., Yamamoto, T., Hirose, K., Imai, K. and Keele, L. 
