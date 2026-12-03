@@ -24,6 +24,7 @@ mediate(
   cluster = NULL,
   group.out = NULL,
   use_speed = FALSE,
+  eval.time = NULL,
   ...
 )
 }
@@ -33,8 +34,8 @@ mediate(
 'merMod'.}
 
 \item{model.y}{a fitted model object for outcome.  Can be of class 'lm', 
-'polr', 'bayespolr', 'glm', 'bayesglm', 'gam', 'vglm', 'rq', 'survreg', or 
-'merMod'.}
+'polr', 'bayespolr', 'glm', 'bayesglm', 'gam', 'vglm', 'rq', 'survreg', 
+'coxph', or 'merMod'.}
 
 \item{sims}{number of Monte Carlo draws for nonparametric bootstrap or 
 quasi-Bayesian approximation.}
@@ -61,8 +62,8 @@ pre-treatment covariates in 'model.m' and 'model.y'. If provided, the
 function will return the estimates conditional on those covariate values.}
 
 \item{outcome}{a character string indicating the name of the outcome variable
-in `model.y'. Only necessary if 'model.y' is of class 'survreg'; otherwise
-ignored.}
+in `model.y'. Only necessary if 'model.y' is of class 'survreg' or 'coxph';
+otherwise ignored.}
 
 \item{control}{a character string indicating the name of the control group 
 indicator. Only relevant if 'model.y' is of class 'gam'. If provided, 'd0',
@@ -112,6 +113,11 @@ bootstrap is used, \code{lm} and \code{glm} models should be re-fit using
 functions from the \code{speedglm} package. Ignored if 'boot' is 'FALSE' or
 if neither 'model.m' nor 'model.y' is of class 'lm' or 'glm'. Default is 
 'FALSE'.}
+
+\item{eval.time}{a single positive number giving the follow-up time at which
+the event probability is evaluated. Required if 'model.y' is of class 
+'coxph' and must not exceed the largest observed follow-up time; 
+otherwise ignored.}
 
 \item{...}{other arguments passed to \code{vcovHC} in the \code{sandwich} 
 package: typically the 'type' argument, which is ignored if 'robustSE' is 
@@ -307,6 +313,16 @@ This is the workhorse function for estimating causal mediation
   directly used in the model formula in the call to the survreg function, and
   that censoring types requiring more than two arguments to Surv (e.g.,
   interval censoring) are not currently supported by 'mediate'.
+  
+  The outcome model can also be a Cox proportional hazards model fitted with
+  \code{\link[survival]{coxph}}. In this case the effects are differences in
+  the probability of the event occurring by time `eval.time' (i.e., risk
+  differences), computed from the estimated baseline hazard. The same
+  requirements as for 'survreg' outcomes apply to `outcome' and to the use
+  of Surv in the model formula; in addition, 'boot' must be 'TRUE',
+  `eval.time' must be supplied, and models with strata() terms are not
+  supported. The mediator must be measured before follow-up for the outcome
+  begins.
   
   The quasi-Bayesian approximation (King et al. 2000) cannot be used if 
   'model.m' is of class 'rq' or 'gam', or if 'model.y' is of class 'gam', 
