@@ -586,6 +586,7 @@ mediate <- function(model.m, model.y, sims = 1000,
   isSurvreg.y <- inherits(model.y, "survreg")
   isSurvreg.m <- inherits(model.m, "survreg")
   isCox.y <- inherits(model.y, "coxph")
+  isMlm.m <- inherits(model.m, "mlm")   # joint model for several continuous mediators
   isMer.y <- inherits(model.y, "merMod") # Note lmer and glmer do not inherit "lm" and "glm"
   isMer.m <- inherits(model.m, "merMod") # Note lmer and glmer do not inherit "lm" and "glm"
   
@@ -1719,8 +1720,8 @@ mediate <- function(model.m, model.y, sims = 1000,
     }
     
     # Detect whether models include T-M interaction
-    INT <- paste(treat,mediator,sep=":") %in% attr(terms(model.y),"term.labels") |
-      paste(mediator,treat,sep=":") %in% attr(terms(model.y),"term.labels")
+    INT <- any(paste(treat,mediator,sep=":") %in% attr(terms(model.y),"term.labels") |
+      paste(mediator,treat,sep=":") %in% attr(terms(model.y),"term.labels"))
     if(!INT & isGam.y){
       INT <- !isTRUE(all.equal(d0, d1))  # if gam, determine empirically
     }
@@ -2004,6 +2005,11 @@ med.fun <- function(y.data, index, m.data) {
       names(m.data.tmp)[c(1L, ncol(m.data)+(1:2))] <- c(mname, mediator, eventname)
     }
     Call.M$data <- m.data.tmp[index,]
+  } else if(isMlm.m){
+    # response is a matrix column in the model frame; expose its columns by name
+    m.data.tmp <- data.frame(m.data, unclass(m.data[,1L]))
+    names(m.data.tmp)[1L] <- names(m.data)[1L]
+    Call.M$data <- m.data.tmp[index,]
   } else {
     Call.M$data <- m.data[index,]
   }
@@ -2151,6 +2157,17 @@ med.fun <- function(y.data, index, m.data) {
     rm(newfits, X.t, X.c)
     
     ### Case I-2-d: Linear
+  } else if(isMlm.m){
+    # correlated mediators: draw residuals from the joint residual distribution
+    res <- residuals(new.fit.M)
+    Sigma <- crossprod(res) / new.fit.M$df.residual
+    error <- MASS::mvrnorm(n, mu = rep(0, ncol(res)), Sigma = Sigma)
+    PredictM1 <- predict(new.fit.M, newdata=pred.data.t) + error
+    PredictM0 <- predict(new.fit.M, newdata=pred.data.c) + error
+    PredictM1 <- PredictM1[, mediator, drop=FALSE]
+    PredictM0 <- PredictM0[, mediator, drop=FALSE]
+    rm(error, res, Sigma)
+
   } else if(isLm.m){
     if (inherits(new.fit.M,"speedlm"))
       sigma <- sqrt(summary(new.fit.M)$var.res)
