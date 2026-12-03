@@ -75,6 +75,16 @@
 #'   that censoring types requiring more than two arguments to Surv (e.g.,
 #'   interval censoring) are not currently supported by 'mediate'.
 #'   
+#'   The outcome model can also be a Cox proportional hazards model fitted with
+#'   \code{\link[survival]{coxph}}. In this case the effects are differences in
+#'   the probability of the event occurring by time `eval.time' (i.e., risk
+#'   differences), computed from the estimated baseline hazard. The same
+#'   requirements as for 'survreg' outcomes apply to `outcome' and to the use
+#'   of Surv in the model formula; in addition, 'boot' must be 'TRUE',
+#'   `eval.time' must be supplied, and models with strata() terms are not
+#'   supported. The mediator must be measured before follow-up for the outcome
+#'   begins.
+#'   
 #'   The quasi-Bayesian approximation (King et al. 2000) cannot be used if 
 #'   'model.m' is of class 'rq' or 'gam', or if 'model.y' is of class 'gam', 
 #'   'polr' or 'bayespolr'. In these cases, either an error message is returned 
@@ -103,8 +113,8 @@
 #'   'polr', 'bayespolr', 'glm', 'bayesglm', 'gam', 'rq', 'survreg', or
 #'   'merMod'.
 #' @param model.y a fitted model object for outcome.  Can be of class 'lm', 
-#'   'polr', 'bayespolr', 'glm', 'bayesglm', 'gam', 'vglm', 'rq', 'survreg', or 
-#'   'merMod'.
+#'   'polr', 'bayespolr', 'glm', 'bayesglm', 'gam', 'vglm', 'rq', 'survreg', 
+#'   'coxph', or 'merMod'.
 #' @param sims number of Monte Carlo draws for nonparametric bootstrap or 
 #'   quasi-Bayesian approximation.
 #' @param boot a logical value. if 'FALSE' a quasi-Bayesian approximation is 
@@ -127,8 +137,8 @@
 #'   pre-treatment covariates in 'model.m' and 'model.y'. If provided, the 
 #'   function will return the estimates conditional on those covariate values.
 #' @param outcome a character string indicating the name of the outcome variable
-#'   in `model.y'. Only necessary if 'model.y' is of class 'survreg'; otherwise
-#'   ignored.
+#'   in `model.y'. Only necessary if 'model.y' is of class 'survreg' or 'coxph';
+#'   otherwise ignored.
 #' @param control a character string indicating the name of the control group 
 #'   indicator. Only relevant if 'model.y' is of class 'gam'. If provided, 'd0',
 #'   'z0' and 'n0' are allowed to differ from 'd1', 'z1' and 'n1', respectively.
@@ -165,6 +175,10 @@
 #'   functions from the \code{speedglm} package. Ignored if 'boot' is 'FALSE' or
 #'   if neither 'model.m' nor 'model.y' is of class 'lm' or 'glm'. Default is 
 #'   'FALSE'.
+#' @param eval.time a single positive number giving the follow-up time at which
+#'   the event probability is evaluated. Required if 'model.y' is of class 
+#'   'coxph' and must not exceed the largest observed follow-up time; 
+#'   otherwise ignored.
 #' @param ...  other arguments passed to \code{vcovHC} in the \code{sandwich} 
 #'   package: typically the 'type' argument, which is ignored if 'robustSE' is 
 #'   'FALSE'. Arguments to the \code{boot} in the \code{boot} package may also
@@ -469,7 +483,7 @@ mediate <- function(model.m, model.y, sims = 1000,
                     control.value = 0, treat.value = 1,
                     long = TRUE, dropobs = FALSE,
                     robustSE = FALSE, cluster = NULL, group.out = NULL, 
-                    use_speed = FALSE, ...){
+                    use_speed = FALSE, eval.time = NULL, ...){
   
   cl <- match.call()
   
@@ -544,6 +558,7 @@ mediate <- function(model.m, model.y, sims = 1000,
   isOrdered.m <- inherits(model.m, "polr")  # Note bayespolr also inherits "polr"
   isSurvreg.y <- inherits(model.y, "survreg")
   isSurvreg.m <- inherits(model.m, "survreg")
+  isCox.y <- inherits(model.y, "coxph")
   isMer.y <- inherits(model.y, "merMod") # Note lmer and glmer do not inherit "lm" and "glm"
   isMer.m <- inherits(model.m, "merMod") # Note lmer and glmer do not inherit "lm" and "glm"
   
@@ -607,7 +622,7 @@ mediate <- function(model.m, model.y, sims = 1000,
     warning("'control' is only used for GAM outcome models - ignored")
     control <- NULL
   }
-  if(!is.null(outcome) && !(isSurvreg.y && boot)){
+  if(!is.null(outcome) && !((isSurvreg.y || isCox.y) && boot)){
     warning("'outcome' is only relevant for survival outcome models with bootstrap - ignored")
   }
   
@@ -831,8 +846,8 @@ mediate <- function(model.m, model.y, sims = 1000,
     ## Case I-1: Quasi-Bayesian Monte Carlo
     ########################################################################
     if(!boot){
-      # Error if gam outcome or quantile mediator
-      if(isGam.m | isGam.y | isRq.m){
+      # Error if gam outcome, quantile mediator or Cox outcome
+      if(isGam.m | isGam.y | isRq.m | isCox.y){
         stop("'boot' must be 'TRUE' for models used")
       }
       
@@ -1511,14 +1526,22 @@ mediate <- function(model.m, model.y, sims = 1000,
           stop("refit the survival model with `Surv' used directly in model formula")        
       }
   
-      if (isSurvreg.y){
+      if (isSurvreg.y || isCox.y){
         if (ncol(model.y$y) > 2)
           stop("unsupported censoring type")
         yname <- names(y.data)[1]
         if (substr(yname, 1, 4) != "Surv")
           stop("refit the survival model with `Surv' used directly in model formula")    
         if (is.null(outcome))
-          stop("`outcome' must be supplied for survreg outcome with boot")    
+          stop("`outcome' must be supplied for survival outcome with boot")    
+      }
+
+      if (isCox.y){
+        if (!is.null(attr(terms(model.y), "specials")$strata))
+          stop("coxph outcome models with strata() are not supported")
+        if (!is.numeric(eval.time) || length(eval.time) != 1 ||
+            eval.time <= 0 || eval.time > max(model.y$y[, 1]))
+          stop("`eval.time' must be a single time within the observed follow-up for coxph outcome")
       }
            
       # Bootstrap QoI
@@ -1958,7 +1981,7 @@ med.fun <- function(y.data, index, m.data) {
     Call.M$data <- m.data[index,]
   }
   
-  if(isSurvreg.y){
+  if(isSurvreg.y || isCox.y){
     yname <- names(y.data)[1]
     nc <- nchar(outcome)
     eventname <- substr(yname, 5 + nc + 3, nchar(yname) - 1)
@@ -2199,6 +2222,14 @@ med.fun <- function(y.data, index, m.data) {
                       newdata=pred.data.t, interval="none")
       pr.0 <- predict(new.fit.Y, type="response",
                       newdata=pred.data.c, interval="none")
+    } else if(isCox.y){
+      # Event risk by eval.time: 1 - exp(-H0(eval.time) * exp(lp))
+      H0 <- survival::basehaz(new.fit.Y, centered = FALSE)
+      H0.t <- max(c(0, H0$hazard[H0$time <= eval.time]))
+      pr.1 <- 1 - exp(-H0.t * exp(predict(new.fit.Y, type="lp", reference="zero",
+                                          newdata=pred.data.t)))
+      pr.0 <- 1 - exp(-H0.t * exp(predict(new.fit.Y, type="lp", reference="zero",
+                                          newdata=pred.data.c)))
     } else {
       pr.1 <- predict(new.fit.Y, type="response",
                       newdata=pred.data.t)
