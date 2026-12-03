@@ -1,3 +1,8 @@
+# mediation (development version)
+
+## New features
+- `mediate()` now accepts Cox proportional hazards outcome models (`coxph` from the `survival` package) with `boot = TRUE`. Effects are differences in the probability of the event by a follow-up time given in the new `eval.time` argument.
+
 # mediation 4.5.0
 
 A minor update that introduces a number of additional features.
