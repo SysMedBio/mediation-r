@@ -85,6 +85,20 @@
 #'   supported. The mediator must be measured before follow-up for the outcome
 #'   begins.
 #'   
+#'   Several continuous mediators can be considered jointly by supplying a
+#'   multivariate linear model as 'model.m', e.g.
+#'   \code{lm(cbind(m1, m2) ~ treat + x)}, together with a character vector of
+#'   the mediator names in `mediator'. The mediation effects then refer to the
+#'   effect transmitted through the whole set of mediators taken together, and
+#'   the direct effects to the effect not transmitted through any of them; the
+#'   contributions of the individual mediators are not separated. The mediators
+#'   are simulated from their joint distribution, so that correlation between
+#'   them is taken into account. This requires that 'boot' is 'TRUE', that
+#'   `mediator' names every response variable of 'model.m', and that all of
+#'   these variables are included in 'model.y'. All mediators share the
+#'   predictors of 'model.m'. Joint mediation is available for outcome models
+#'   of class 'lm', 'glm' and 'coxph'.
+#'   
 #'   The quasi-Bayesian approximation (King et al. 2000) cannot be used if 
 #'   'model.m' is of class 'rq' or 'gam', or if 'model.y' is of class 'gam', 
 #'   'polr' or 'bayespolr'. In these cases, either an error message is returned 
@@ -111,7 +125,9 @@
 #'   
 #' @param model.m a fitted model object for mediator.  Can be of class 'lm', 
 #'   'polr', 'bayespolr', 'glm', 'bayesglm', 'gam', 'rq', 'survreg', or
-#'   'merMod'.
+#'   'merMod'. A multivariate linear model ('lm' with a matrix response) can
+#'   be supplied to consider several continuous mediators jointly; see
+#'   Details.
 #' @param model.y a fitted model object for outcome.  Can be of class 'lm', 
 #'   'polr', 'bayespolr', 'glm', 'bayesglm', 'gam', 'vglm', 'rq', 'survreg', 
 #'   'coxph', or 'merMod'.
@@ -132,7 +148,8 @@
 #'   used in the models.  The treatment can be either binary (integer or a
 #'   two-valued factor) or continuous (numeric).
 #' @param mediator a character string indicating the name of the mediator 
-#'   variable used in the models.
+#'   variable used in the models, or a character vector of names if 'model.m'
+#'   is a multivariate linear model for several mediators.
 #' @param covariates a list or data frame containing values for a subset of the 
 #'   pre-treatment covariates in 'model.m' and 'model.y'. If provided, the 
 #'   function will return the estimates conditional on those covariate values.
@@ -501,6 +518,40 @@
 #' cox.out <- mediate(model.m, model.y, treat = "treat", mediator = "marker",
 #'                    boot = TRUE, sims = 100, outcome = "time", eval.time = 3)
 #' summary(cox.out)
+#' }
+#' ######################################################
+#' # Example 7: Several Mediators Considered Jointly
+#' ######################################################
+#' \dontrun{
+#' require(survival)
+#' 
+#' # Simulated trial: treatment lowers two correlated biomarkers, and both
+#' # biomarkers raise the hazard of the event
+#' set.seed(1)
+#' n <- 1000
+#' dat <- data.frame(treat = rbinom(n, 1, 0.5), age = rnorm(n, 60, 10))
+#' shared <- rnorm(n)                       # makes the biomarkers correlated
+#' dat$marker1 <- -0.5 * dat$treat + 0.02 * (dat$age - 60) + 0.6 * shared +
+#'   0.8 * rnorm(n)
+#' dat$marker2 <- -0.3 * dat$treat + 0.6 * shared + 0.8 * rnorm(n)
+#' t.event <- rexp(n, 0.1 * exp(-0.2 * dat$treat + 0.5 * dat$marker1 +
+#'                                0.4 * dat$marker2 + 0.03 * (dat$age - 60)))
+#' dat$time <- pmin(t.event, 5)             # follow-up ends at 5 years
+#' dat$event <- as.numeric(t.event <= 5)
+#' 
+#' # One multivariate linear model for all mediators. The outcome model must
+#' # include every mediator.
+#' model.m <- lm(cbind(marker1, marker2) ~ treat + age, data = dat)
+#' model.y <- coxph(Surv(time, event) ~ treat + marker1 + marker2 + age,
+#'                  data = dat)
+#' 
+#' # 'mediator' names all mediators and 'boot = TRUE' is required. The ACME is
+#' # the effect transmitted through both biomarkers together; it is not split
+#' # between them.
+#' joint.out <- mediate(model.m, model.y, treat = "treat",
+#'                      mediator = c("marker1", "marker2"),
+#'                      boot = TRUE, sims = 100, outcome = "time", eval.time = 3)
+#' summary(joint.out)
 #' }
 mediate <- function(model.m, model.y, sims = 1000, 
                     boot = FALSE, boot.ci.type = "perc",
