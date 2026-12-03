@@ -2223,9 +2223,12 @@ med.fun <- function(y.data, index, m.data) {
       pr.0 <- predict(new.fit.Y, type="response",
                       newdata=pred.data.c, interval="none")
     } else if(isCox.y){
-      # Event risk by eval.time: 1 - exp(-H0(eval.time) * exp(lp))
-      H0 <- survival::basehaz(new.fit.Y, centered = FALSE)
-      H0.t <- max(c(0, H0$hazard[H0$time <= eval.time]))
+      # Event risk by eval.time: 1 - exp(-H0(eval.time) * exp(lp)), where the
+      # baseline cumulative hazard H0 is recovered from the curve for one row
+      nd0 <- pred.data.t[1, , drop = FALSE]
+      sf <- survival::survfit(new.fit.Y, newdata = nd0, se.fit = FALSE)
+      H0.t <- max(c(0, sf$cumhaz[sf$time <= eval.time])) *
+        exp(-predict(new.fit.Y, type="lp", reference="zero", newdata=nd0))
       pr.1 <- 1 - exp(-H0.t * exp(predict(new.fit.Y, type="lp", reference="zero",
                                           newdata=pred.data.t)))
       pr.0 <- 1 - exp(-H0.t * exp(predict(new.fit.Y, type="lp", reference="zero",
